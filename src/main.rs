@@ -2,6 +2,8 @@ use crate::math::matrix::Matrix;
 use crate::nn::activation::Activation;
 use crate::nn::augmenter::ImageAugmenter;
 use crate::nn::nn::NeuralNetwork;
+use crate::nn::output_config::OutputConfig;
+use crate::nn::dataset_config::DatasetConfig;
 use crate::ui::app::UiApp;
 use eframe::egui;
 use num_traits::{Float, FromPrimitive};
@@ -18,19 +20,29 @@ mod ui;
 
 
 fn main() {
+    /*let dataset_config = DatasetConfig::mnist();
+    let output_config = OutputConfig::numeric(10);*/
+
+    let dataset_config = DatasetConfig::emnist_letters();
+    let output_config = OutputConfig::custom(vec![
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J",
+        "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T",
+        "U", "V", "W", "X", "Y", "Z"
+    ]);
+
     let nn: NeuralNetwork<f32> = NeuralNetwork::input(28 * 28)
-        .dense(100, Activation::Sigmoid)
-        .dense(10, Activation::Sigmoid)
+        .dense(128, Activation::Sigmoid)
+        .dense(output_config.num_classes(), Activation::Sigmoid)
         .build();
 
-    let nn = train_neural_network(nn);
-    test_neural_network(&nn);
+    let nn = train_neural_network(nn, &dataset_config, &output_config, 0.1);
+    test_neural_network(&nn, &dataset_config, &output_config);
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([600.0, 500.0]),
         ..Default::default()
     };
-    let app = UiApp::new(nn);
+    let app = UiApp::new(nn, output_config);
     eframe::run_native(
         "Neural Network Digit Recognizer",
         options,
@@ -58,11 +70,16 @@ fn augment_dataset<T: Float + FromPrimitive + Copy>(
 
 }
 
-fn train_neural_network<T: Float + Debug + FromPrimitive + Display>(mut nn: NeuralNetwork<T>) -> NeuralNetwork<T> {
+fn train_neural_network<T: Float + Debug + FromPrimitive + Display>(
+    mut nn: NeuralNetwork<T>,
+    dataset_config: &DatasetConfig,
+    output_config: &OutputConfig,
+    learning_rate: T,
+) -> NeuralNetwork<T> {
     println!("Loading dataset...");
     let dataset = load_dataset(
-        "train-images.idx3-ubyte",
-        "train-labels.idx1-ubyte",
+        &dataset_config.train_images,
+        &dataset_config.train_labels,
     );
 
     println!("Augmenting dataset...");
@@ -82,9 +99,9 @@ fn train_neural_network<T: Float + Debug + FromPrimitive + Display>(mut nn: Neur
         let mut last_print = 0;
 
         for (i, (input, label)) in dataset.iter().enumerate() {
-            let mut target = Matrix::new(10, 1, T::zero());
+            let mut target = Matrix::new(output_config.num_classes(), 1, T::zero());
             target.set(*label as usize, 0, T::one());
-            let (loss, correct) = nn.train(input, &target, T::from(0.1).unwrap());
+            let (loss, correct) = nn.train(input, &target, learning_rate);
 
             epoch_loss = epoch_loss + loss;
             if correct {
@@ -113,11 +130,11 @@ fn train_neural_network<T: Float + Debug + FromPrimitive + Display>(mut nn: Neur
     nn
 }
 
-fn test_neural_network<T: Float + Debug + FromPrimitive>(nn: &NeuralNetwork<T>) {
+fn test_neural_network<T: Float + Debug + FromPrimitive>(nn: &NeuralNetwork<T>, dataset_config: &DatasetConfig, _output_config: &OutputConfig) {
     println!("Loading test dataset...");
     let testset = load_dataset(
-        "t10k-images.idx3-ubyte",
-        "t10k-labels.idx1-ubyte",
+        &dataset_config.test_images,
+        &dataset_config.test_labels,
     );
 
     println!("Testing neural network...");

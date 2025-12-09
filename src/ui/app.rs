@@ -5,23 +5,26 @@ use eframe::egui;
 use eframe::egui::{Color32, StrokeKind};
 use crate::math::matrix::Matrix;
 use crate::nn::nn::NeuralNetwork;
+use crate::nn::output_config::OutputConfig;
 
 pub struct UiApp {
     pub nn: Arc<NeuralNetwork<f32>>,
+    pub output_config: OutputConfig,
     pub grid: Matrix<u8>,
-    pub prediction: Option<[f32; 10]>,
+    pub prediction: Option<Vec<f32>>,
 
     task_sender: Sender<Vec<f32>>,
-    result_receiver: Receiver<[f32; 10]>,
+    result_receiver: Receiver<Vec<f32>>,
 }
 
 impl UiApp {
-    pub fn new(nn: NeuralNetwork<f32>) -> Self {
+    pub fn new(nn: NeuralNetwork<f32>, output_config: OutputConfig) -> Self {
         let (tx_task, rx_task): (Sender<Vec<f32>>, Receiver<Vec<f32>>) = mpsc::channel();
         let (tx_result, rx_result) = mpsc::channel();
 
         let app = Self {
             nn: Arc::new(nn),
+            output_config: output_config.clone(),
             grid: Matrix::new(28, 28, 0),
             prediction: None,
             task_sender: tx_task,
@@ -30,12 +33,13 @@ impl UiApp {
 
         {
             let nn = app.nn.clone();
+            let num_classes = output_config.num_classes();
             thread::spawn(move || {
                 while let Ok(pixels) = rx_task.recv() {
                     let input = Matrix::from_vec(28 * 28, 1, pixels);
                     let output = nn.predict(&input);
-                    let mut pred = [0.0; 10];
-                    for i in 0..10 {
+                    let mut pred = vec![0.0; num_classes];
+                    for i in 0..num_classes {
                         pred[i] = output.get(i, 0);
                     }
                     tx_result.send(pred).unwrap();
@@ -55,8 +59,8 @@ impl UiApp {
         let input = self.grid.flatten().map(|x| { (x as f32) / 255.0 });
 
         let output = self.nn.predict(&input);
-        let mut pred = [0.0; 10];
-        for i in 0..10 {
+        let mut pred = vec![0.0; self.output_config.num_classes()];
+        for i in 0..self.output_config.num_classes() {
             pred[i] = output.get(i, 0);
         }
 
@@ -97,7 +101,8 @@ impl UiApp {
     }
 
     fn ui_top_bar(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Draw a digit (0-9)");
+        let heading = format!("Draw a symbol ({} classes)", self.output_config.num_classes());
+        ui.heading(heading);
         ui.horizontal(|ui| {
             if ui.button("Clear").clicked() {
                 self.clear();
@@ -174,7 +179,7 @@ impl UiApp {
     fn ui_predictions(&self, ui: &mut egui::Ui) {
         ui.vertical(|ui| {
             ui.heading("Predictions:");
-            if let Some(pred) = self.prediction {
+            if let Some(ref pred) = self.prediction {
                 let max_index = pred
                     .iter()
                     .enumerate()
@@ -183,10 +188,11 @@ impl UiApp {
 
                 for (i, &prob) in pred.iter().enumerate() {
                     ui.horizontal(|ui| {
+                        let label_text = self.output_config.label(i);
                         let label = if Some(i) == max_index {
-                            egui::RichText::new(format!("{}: ", i)).color(Color32::DARK_GREEN)
+                            egui::RichText::new(format!("{}: ", label_text)).color(Color32::DARK_GREEN)
                         } else {
-                            egui::RichText::new(format!("{}: ", i))
+                            egui::RichText::new(format!("{}: ", label_text))
                         };
 
                         let mut bar = egui::ProgressBar::new(prob).show_percentage();
